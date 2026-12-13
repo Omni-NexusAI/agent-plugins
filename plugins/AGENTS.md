@@ -47,3 +47,5 @@
 - `provider_profiles/AGENTS.md`: portable provider-aware model, API base, and context-length restore behavior mirroring the GPU-pre container's `_model_config`.
 - `ai_link_bridge/AGENTS.md`: development scaffold and AI Link task-dispatch capability boundary.
 - `remote_link/AGENTS.md`: boot-time auto-start of built-in Agent Zero Remote Control with a selectable link provider; thin client of the tunnel API server.
+- `_convo/AGENTS.md`: Agent Zero voice conversations, connection and credential settings, native integration, and the owned speech gateway.
+- `convo_d1_decider/AGENTS.md`: optional decision-model backend for Convo and its pinned System One SDK.

@@ -26,6 +26,31 @@ live boot with Browser Session Sync enabled and a healthy API response, and
 the user's subsequent acceptance checks. This deliberately upgrades the
 browser package beyond the historical container snapshots below.
 
+## Convo source
+
+`plugins/_convo/` comes from the Convo package at commit
+`c3e0dc4bd08f0abb3f1e4867f0fa0b59c287e8b9` on
+[`Omni-NexusAI/agentspine:feature/convo`](https://github.com/Omni-NexusAI/agentspine/tree/c3e0dc4bd08f0abb3f1e4867f0fa0b59c287e8b9/plugins/_convo).
+The package matched the installed Convo source manifest in the Test 2
+Agent Zero v2.11 host. The host framework corresponds to upstream
+`agent0ai/agent-zero` commit `6a6cecff8527b164668c7a6ab2f76b6b1ed7cfa1`.
+The import includes the tracked Convo package and its `convo_d1_decider`
+companion, with fixtures, assets, and upstream licenses. Installed settings,
+credentials, and user data are outside the source import.
+
+The catalog marks Convo as an Agent Zero development preview. The optional
+decision-model provisioner is installed separately. Convo also supports an
+OpenAI-compatible chat classifier. The System One integration retains its
+separate configuration and backend requirements.
+
+[AgentSpine draft #43](https://github.com/Omni-NexusAI/agentspine/pull/43)
+also carries GPU-addon image changes, Plugin Doctor, and a conversion of
+Enhanced Speech into a Convo compatibility shim. Those are outside this
+import. The Agent Zero v2.11 host can load and refresh Convo through its
+native plugin toggle. Treat an existing Enhanced Speech installation as a
+separate migration choice. The optional GPU speech gateway uses its own
+runtime setup.
+
 ## A0 and Spine Boundaries
 
 - `_enhanced_speech`, `provider_profiles`, and `ai_link_bridge` are portable
