@@ -10,7 +10,7 @@
   the classifier and the conversation model (examples in a description only illustrate), and rules state general principles (what
   an answer may rest on), never a fix for one question. Live checks use varied phrasings, voices and topics kept apart from anything
   tuned on, scored by category; the user's own test sentences are never the whole check.
-- Voice agent modes (Tuned harness, Native duplex, Hybrid, Auto) are a design only, in `VOICE_AGENT_MODES.md`; today's runtime is the Hybrid foundation. Do not describe the other modes as available.
+- Voice agent modes (Auto, Hybrid, Native, Tuned; setting `voice_agent.mode`, distinct from the listening mode active/ambient/name) are a design only, in `VOICE_AGENT_MODES.md`, with static UI mockups in the repository's `docs/convo-voice-modes/` (outside this plugin, never deployed). Today's runtime is the Hybrid foundation. Do not describe the other modes as available, and build each step only with its own approval.
 - `helpers/convo_system_one.py` is the optional generic decision consumer;
   `convo.system_one` is default-off and names an explicitly registered backend.
   Host-runtime-owned registrations survive exact namespace refresh without
