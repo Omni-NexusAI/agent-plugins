@@ -49,3 +49,4 @@
 - `remote_link/AGENTS.md`: boot-time auto-start of built-in Agent Zero Remote Control with a selectable link provider; thin client of the tunnel API server.
 - `_convo/AGENTS.md`: Agent Zero voice conversations, connection and credential settings, native integration, and the owned speech gateway.
 - `convo_d1_decider/AGENTS.md`: optional decision-model backend for Convo and its pinned System One SDK.
+- `steering/AGENTS.md`: same-run follow-ups for working Agent Zero chats, with an optional Convo integration.

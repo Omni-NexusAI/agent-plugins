@@ -51,6 +51,12 @@ native plugin toggle. Treat an existing Enhanced Speech installation as a
 separate migration choice. The optional GPU speech gateway uses its own
 runtime setup.
 
+The follow-up Convo QoL and Steering work comes from
+[`Omni-NexusAI/agentspine:feature/convo-qol`](https://github.com/Omni-NexusAI/agentspine/pull/45)
+at `7dae86eff55e60505a144df16156ca1c639ebe66`. Steering is a separately
+installed, optional Agent Zero plugin. This source slice adds no host-core
+changes. Planning, cut-in and translation remain under development.
+
 ## A0 and Spine Boundaries
 
 - `_enhanced_speech`, `provider_profiles`, and `ai_link_bridge` are portable

@@ -22,6 +22,7 @@ sync publication.
 | Auxiliary model roles | Agent Zero | Planned; no package yet |
 | [Convo](plugins/_convo/) | Agent Zero | Development preview |
 | [Convo decision model](plugins/convo_d1_decider/) | Agent Zero | Optional development companion for Convo |
+| [Steering](plugins/steering/) | Agent Zero | Development preview with optional Convo integration |
 | [`_enhanced_mcp_config`](plugins/_enhanced_mcp_config/) | Agentspine | Historical source only; excluded from releases |
 
 ### Multi-framework plugins and plans
