@@ -113,7 +113,7 @@ test('Agent Zero’s provider-change hook gets the role as a model slot: name is
     assert.deepEqual(seen, [['convo_conversation_model', '', { provider: 'openrouter', name: 'typed-before', api_base: '', ctx_length: 16384 }]]);
     const role = f.store.config.roles.conversation;
     assert.deepEqual([role.provider, role.model, f.store.config.compaction.context_tokens, 'kwargs' in role], ['openrouter', 'remembered/openrouter', 32768, false]);
-    assert.deepEqual(Object.keys(plain(f.store.ui.conversation.edited)).sort(), ['compaction.context_tokens', 'roles.conversation.model', 'roles.conversation.provider', 'roles.conversation.remote']);   // an outside provider carries its consent
+    assert.deepEqual(Object.keys(plain(f.store.ui.conversation.edited)).sort(), ['compaction.context_tokens', 'roles.conversation.key_source', 'roles.conversation.model', 'roles.conversation.provider']);
     // The classifier card keeps its own slot and its own context window.
     f.store.classifierSetProvider('openai');
     await settle();
@@ -139,13 +139,13 @@ test('The Provider Profiles hook name is used when the store has no onProviderCh
 });
 
 test('The conversation card offers an unknown OpenAI-compatible provider as "audio not verified", from Agent Zero’s address, with its key', async () => {
-    const f = await rig();
+    const f = await rig({ host: { apiKeyStatus: { router_x: true } } });     // the Agent Zero key this test is about
     const option = f.store.conversationProviderOptions().find(item => item.id === 'router_x');
     assert.deepEqual([option.disabled, option.label, option.note], [false, 'Router X (audio not verified)', UNKNOWN_COMPATIBLE.reason]);
     assert.equal(f.store.conversationSetProvider('router_x'), 'router_x');
     const role = f.store.config.roles.conversation;
     assert.deepEqual([role.api_base, f.store.conversationUrl(), f.store.conversationProviderInfo().compatible], ['http://192.168.1.50:4000/v1', 'http://192.168.1.50:4000/v1', true]);
-    assert.deepEqual([f.store.conversationHostKey(), f.store.conversationUsesHostKey(), f.store.conversationSummary().provider], ['router_x', true, 'Custom endpoint']);
+    assert.deepEqual([f.store.conversationHostKey(), f.store.conversationUsesHostKey(), f.store.conversationSummary().provider], ['router_x', false, 'Custom endpoint']);
     assert.deepEqual(plain(await f.store.conversationSearch('m')), ['own']);                         // on your LAN: the router's own list
     assert.deepEqual(plain(f.host.searches), []);
     f.host.chatProviderDetails = [];                                                                 // Agent Zero no longer describes it

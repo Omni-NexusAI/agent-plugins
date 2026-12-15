@@ -146,6 +146,46 @@ class SetupTests(SetupHarness, unittest.IsolatedAsyncioTestCase):
         cleared = self.setup.save(result['config'],result['revision'],{'conversation':''})
         self.assertFalse(cleared['credentials']['conversation']); self.assertTrue(cleared['credentials']['tts'])
 
+    def test_clearing_a_saved_key_changes_only_its_store_and_rejects_stale_saves(self):
+        self.host_keys['llama_cpp'] = 'host-key'
+        initial = self.setup.read()
+        saved = self.setup.save({'roles': {'conversation': {'provider': 'llama_cpp', 'key_source': 'convo'}}},
+                                initial['revision'], {'conversation': 'old-fake-key', 'tts': 'keep-fake-key'})
+        config_before = self.store.read(self.path)
+        cleared = self.setup.save({}, saved['revision'], {'conversation': ''})
+        self.assertIn('revision', cleared)
+        self.assertNotEqual(cleared['revision'], saved['revision'])
+        self.assertEqual(self.secrets.load_secrets()['CONVO_TTS_API_KEY'], 'keep-fake-key')
+        self.assertNotIn('CONVO_CONVERSATION_API_KEY', self.secrets.load_secrets())
+        self.assertNotIn('CONVO_CONVERSATION_API_KEY_URL', self.secrets.load_secrets())
+        self.assertEqual(self.host_keys['llama_cpp'], 'host-key')
+        self.assertEqual({**config_before, '_convo_write_epoch': config_before['_convo_write_epoch'] + 1},
+                         self.store.read(self.path))
+        with self.assertRaises(self.store.Conflict):
+            self.setup.save(saved['config'], saved['revision'], {'conversation': 'old-fake-key'})
+        self.assertFalse(self.setup.read()['saved_keys']['conversation'])
+        self.setup.save({}, cleared['revision'])
+        self.assertFalse(self.setup.read()['saved_keys']['conversation'])
+        self.setup.save({}, self.setup.read()['revision'], {'conversation': 'replacement-fake-key'})
+        self.assertTrue(self.setup.read()['saved_keys']['conversation'])
+
+    def test_failed_revision_write_restores_the_key_file(self):
+        saved = self.setup.save({}, self.setup.read()['revision'], {'conversation': 'mock-key'})
+        previous = self.secrets.read_secrets_raw()
+        with patch.object(self.store, 'atomic_write', side_effect=OSError('mock write failure')):
+            with self.assertRaises(OSError):
+                self.setup.save({}, saved['revision'], {'conversation': ''})
+        self.assertEqual(self.secrets.read_secrets_raw(), previous)
+        self.assertEqual(self.setup.read()['revision'], saved['revision'])
+
+    async def test_discovery_uses_the_explicit_conversation_destination_without_a_flag(self):
+        self.http.side_effect = None
+        self.http.return_value = {'data': [{'id': 'local-model'}]}
+        result = await self.setup.discover('conversation', {
+            'provider': 'other', 'api_base': 'https://router.example/v1', 'model': 'local-model'})
+        self.assertEqual(result['verification']['state'], 'ready')
+        self.http.assert_awaited_once_with('https://router.example/v1/models', {})
+
     def test_inline_credentials_rejected_by_shared_and_native_saves(self):
         initial=self.setup.read(); initial['config']['roles']['conversation']['api_key']='not-allowed'
         with self.assertRaises(ValueError): self.setup.save(initial['config'],initial['revision'])
@@ -275,6 +315,8 @@ class SetupTests(SetupHarness, unittest.IsolatedAsyncioTestCase):
         conversation['provider'] = 'openai'
         self.assertEqual(self.auth(config), 'Bearer convo-key')                       # Agent Zero holds no key: Convo's key bound to this endpoint
         self.host_keys['openai'] = 'host-openai-key'
+        self.assertEqual(self.auth(config), 'Bearer convo-key')
+        conversation['key_source'] = 'provider'                                     # a legacy explicit host source still works
         self.assertEqual(self.auth(config), 'Bearer host-openai-key')                 # Agent Zero's key for the provider comes first
         conversation['key_source'] = 'convo'
         self.assertEqual(self.auth(config), 'Bearer convo-key')                       # unless the role asks for Convo's own key
@@ -291,10 +333,26 @@ class SetupTests(SetupHarness, unittest.IsolatedAsyncioTestCase):
         del self.host_keys['openai']
         self.assertIsNone(self.auth(config))                                          # and Convo's key never leaves the endpoint it was saved for
 
+    def test_conversation_credentials_are_separate_for_providers_at_the_same_address(self):
+        address = 'http://127.0.0.1:8080/v1'
+        self.host_keys['llama_cpp'] = 'host-key'
+        def save(provider, key=None):
+            state = self.setup.read()
+            return self.setup.save({'roles': {'conversation': {
+                'provider': provider, 'api_base': address, 'key_source': 'convo',
+            }}}, state['revision'], None if key is None else {'conversation': key})
+        self.assertEqual(self.auth(save('llama_cpp', 'local-key')['config']), 'Bearer local-key')
+        self.assertIsNone(self.auth(save('vllm')['config']))
+        self.assertEqual(self.auth(save('vllm', 'second-key')['config']), 'Bearer second-key')
+        self.assertEqual(self.auth(save('llama_cpp')['config']), 'Bearer local-key')
+        self.assertIsNone(self.auth(save('llama_cpp', '')['config']))
+        self.assertEqual(self.auth(save('vllm')['config']), 'Bearer second-key')
+
     def test_agent_zeros_unset_answers_and_failures_mean_no_key(self):
         initial = self.setup.read()
         config = copy.deepcopy(self.setup.save(initial['config'], initial['revision'], {'conversation': 'convo-key'})['config'])
         config['roles']['conversation']['provider'] = 'openrouter'
+        config['roles']['conversation']['key_source'] = 'provider'
         for unset in ('None', 'NA', '', '   ', None, 7):
             self.host_keys['openrouter'] = unset
             self.assertEqual(self.auth(config), 'Bearer convo-key', repr(unset))
@@ -393,14 +451,13 @@ class SetupTests(SetupHarness, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.auth(self.setup.read()['config']), 'Bearer local-key')   # ... so the key saved for that address still applies
         self.assertEqual(self.choose(api_base='http://127.0.0.1:9090/v1')['url'], 'http://127.0.0.1:9090/v1')
         self.assertIsNone(self.auth(self.setup.read()['config']))                     # and never follows the address elsewhere
-        with self.assertRaisesRegex(ValueError, 'remote'):
-            self.choose(provider='openrouter', api_base='')                            # a cloud provider needs remote consent
-        stored = self.choose(provider='openrouter', api_base='', remote=True)
+        stored = self.choose(provider='openrouter', api_base='')
         self.assertEqual(stored['url'], 'https://openrouter.ai/api/v1')
+        self.assertFalse(stored['remote'])
         rows = {row['id']: row for row in self.setup.read()['readiness']}
         self.assertEqual(rows['conversation_provider']['state'], 'ready')
         self.assertIn('https://openrouter.ai/api/v1', rows['conversation_provider']['detail'])
-        self.choose(api_base='https://proxy.example/v1')
+        self.choose(api_base='https://proxy.example/v1', key_source='provider')
         rows = {row['id']: row for row in self.setup.read()['readiness']}
         self.assertEqual(rows['conversation_key_route']['state'], 'warning')           # Agent Zero's key would go to a custom base
 

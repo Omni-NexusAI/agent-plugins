@@ -75,11 +75,10 @@
       <template x-if="$store.convoSetup.classifierUsesConvoKey()"><div class="field" x-id="['convo-classifier-own-key']">
         <div class="field-label"><div class="field-title" :id="$id('convo-classifier-own-key', 'title')">API key</div><div class="field-description" x-text="$store.convoSetup.classifierConvoKeyHint()"></div></div>
         <div class="field-control convo-model-stack">
-          <div class="convo-key-line"><input :type="$store.convoSetup.keyShown(role) ? 'text' : 'password'" data-convo-field="classifier-convo-key" autocomplete="new-password" spellcheck="false" :aria-labelledby="$id('convo-classifier-own-key', 'title')"
-                 :placeholder="$store.convoSetup.credentials[role] ? 'Key saved securely' : 'Optional key'" :value="$store.convoSetup.keyValue(role)"
-                 @input="$store.convoSetup.setKey(role, $event.target.value)"><button type="button" class="button convo-key-eye" data-convo-field="classifier-key-eye" :aria-pressed="$store.convoSetup.keyShown(role) ? 'true' : 'false'" :aria-label="$store.convoSetup.keyShown(role) ? 'Hide the key' : 'Show the key'" @click="$store.convoSetup.toggleKey(role)"><x-icon :name="$store.convoSetup.keyShown(role) ? 'visibility_off' : 'visibility'" aria-hidden="true"></x-icon></button></div>
-        <p class="field-description" role="status" data-convo-field="classifier-key-note" x-show="$store.convoSetup.keyNote(role)" x-text="$store.convoSetup.keyNote(role)"></p>
-          <button type="button" class="button" x-show="$store.convoSetup.credentials[role]" @click="$store.convoSetup.clearKey(role)">Remove the saved key</button>
+          <div style="position:relative;min-width:0"><input type="text" :class="{ 'masked-text-input': !$store.convoSetup.keyShown(role) }" data-convo-field="classifier-convo-key" style="padding-right:32px" autocomplete="new-password" spellcheck="false" :aria-labelledby="$id('convo-classifier-own-key', 'title')"
+                 :placeholder="$store.convoSetup.savedKeys[role] ? '••••••••••••' : 'Optional key'" :value="$store.convoSetup.keyValue(role)"
+                 @input="$store.convoSetup.setKey(role, $event.target.value)" @keydown.backspace="$store.convoSetup.clearMaskedKey(role, $event)" @keydown.delete="$store.convoSetup.clearMaskedKey(role, $event)"><button type="button" class="eye-toggle" data-convo-field="classifier-key-eye" :aria-pressed="$store.convoSetup.keyShown(role) ? 'true' : 'false'" :aria-label="$store.convoSetup.keyShown(role) ? 'Hide the key' : 'Show the key'" @click="$store.convoSetup.toggleKey(role)"><x-icon :name="$store.convoSetup.keyShown(role) ? 'visibility_off' : 'visibility'" aria-hidden="true"></x-icon></button></div>
+        <p class="field-description" role="status" data-convo-field="classifier-key-note" x-show="$store.convoSetup?.ui?.classifier?.keyNote" x-text="$store.convoSetup?.ui?.classifier?.keyNote"></p>
           <p class="field-description" x-show="$store.convoSetup.keys[role] === ''">The saved key will be removed when you save.</p>
         </div>
       </div></template>

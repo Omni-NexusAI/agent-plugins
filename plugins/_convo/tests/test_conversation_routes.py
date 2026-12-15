@@ -38,6 +38,13 @@ class Routes(unittest.IsolatedAsyncioTestCase):
         with patch.object(convo_setup, 'patch', side_effect=convo_setup.store.Conflict('Settings changed in another view.')):
             self.assertEqual((await self.call(action='setup_patch', changes=[]))['code'], 'conflict')
 
+    async def test_a_key_clear_is_routed_to_the_shared_save_with_that_revisions_own_keys(self):
+        with patch.object(convo_setup, 'save', return_value={'ok': True, 'revision': 'r2'}) as write:
+            self.assertEqual(await self.call(action='setup_save', config={'style': 'x'}, revision='r1',
+                                             keys={'conversation': ''}),
+                             {'ok': True, 'revision': 'r2'})
+        write.assert_called_once_with({'style': 'x'}, 'r1', {'conversation': ''})
+
     async def test_the_owned_actions_refuse_with_a_typed_reason_and_touch_nothing_without_a_host(self):
         # Outside a host (no key store, no provider, no decider address) each refuses with a typed code; none writes settings.
         with patch.object(convo_setup, 'save', side_effect=AssertionError('no settings write')), \

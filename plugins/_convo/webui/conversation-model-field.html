@@ -64,31 +64,17 @@
       </div>
     </div>
 
-    <template x-if="$store.convoSetup.conversationUsesHostKey()"><div class="field" x-id="['convo-host-key']">
-      <div class="field-label"><div class="field-title" :id="$id('convo-host-key', 'title')">API key</div><div class="field-description" x-text="'Agent Zero’s ' + $store.convoSetup.conversationProviderInfo().label + ' key, shared with every Agent Zero model using it. Saved to Agent Zero when you leave the field; never shown here.'"></div></div>
+    <div class="field" x-id="['convo-own-key']">
+      <div class="field-label"><div class="field-title" :id="$id('convo-own-key', 'title')">API key</div><div class="field-description" >Enter a key for this provider, or leave it blank for a keyless server. Press Backspace or Delete on a saved key to clear it, then save.</div></div>
       <div class="field-control convo-model-stack">
-        <input type="text" class="masked-text-input" data-convo-field="host-key" autocomplete="off" spellcheck="false" :aria-labelledby="$id('convo-host-key', 'title')"
-               :placeholder="$store.convoSetup.conversationHasHostKey() ? '••••••••••••' : 'No key yet'" :value="$store.convoSetup.conversationHostKeyValue()"
-               @input="$store.convoSetup.conversationHostKeyInput($event.target.value)" @change="$store.convoSetup.conversationSaveHostKey()">
-        <p class="field-description" role="status" x-show="$store.convoSetup?.ui?.conversation?.hostKeyNote" x-text="$store.convoSetup?.ui?.conversation?.hostKeyNote"></p>
-        <p class="field-description" x-show="$store.convoSetup.config.roles.conversation.token_env">The credential environment reference in Advanced is used instead of this key.</p>
-        <button type="button" class="button" data-convo-field="copy-key" x-show="$store.convoSetup.conversationCanCopyKey()" :disabled="$store.convoSetup?.ui?.conversation?.keyCopy?.busy === true" @click="$store.convoSetup.conversationCopyKey()">Copy my Convo key to Agent Zero</button>
-        <p class="field-description" x-show="$store.convoSetup.conversationCanCopyKey()">Copies the key Convo saved for this address into Agent Zero’s empty key. It never replaces a key and never shows it; Convo keeps its own copy.</p>
-        <p class="field-description" role="status" x-show="$store.convoSetup?.ui?.conversation?.keyCopy?.message" x-text="$store.convoSetup?.ui?.conversation?.keyCopy?.message"></p>
+        <div style="position:relative;min-width:0"><input type="text" :class="{ 'masked-text-input': !$store.convoSetup.keyShown(role) }" data-convo-field="convo-key" style="padding-right:32px" autocomplete="new-password" spellcheck="false" :aria-labelledby="$id('convo-own-key', 'title')"
+               :placeholder="$store.convoSetup.hasSavedKey(role) &amp;&amp; $store.convoSetup.keys[role] !== &#39;&#39; ? '••••••••••••' : 'Optional key'" :value="$store.convoSetup.keyValue(role)"
+               @input="$store.convoSetup.setKey(role, $event.target.value)" @keydown.backspace="$store.convoSetup.clearMaskedKey(role, $event)" @keydown.delete="$store.convoSetup.clearMaskedKey(role, $event)"><button type="button" class="eye-toggle" data-convo-field="convo-key-eye" :aria-pressed="$store.convoSetup.keyShown(role) ? 'true' : 'false'" :aria-label="$store.convoSetup.keyShown(role) ? 'Hide the key' : 'Show the key'" @click="$store.convoSetup.toggleKey(role)"><x-icon :name="$store.convoSetup.keyShown(role) ? 'visibility_off' : 'visibility'" aria-hidden="true"></x-icon></button></div>
+        <p class="field-description" role="status" data-convo-field="convo-key-note" x-show="$store.convoSetup?.ui?.conversation?.keyNote" x-text="$store.convoSetup?.ui?.conversation?.keyNote"></p>
+        <button type="button" class="button" x-show="autosave && role in $store.convoSetup.keys" @click="$store.convoSetup.conversationSaveConvoKey()">Save API key</button>
+        <p class="field-description" x-show="$store.convoSetup.keys[role] === ''">The saved key will be removed when you save.</p>
       </div>
-    </div></template>
-    <template x-if="$store.convoSetup.conversationUsesConvoKey()"><div class="field" x-id="['convo-own-key']">
-      <div class="field-label"><div class="field-title" :id="$id('convo-own-key', 'title')">API key</div><div class="field-description" x-text="$store.convoSetup.conversationConvoKeyHint(autosave)"></div></div>
-      <div class="field-control convo-model-stack">
-        <div class="convo-key-line"><input :type="$store.convoSetup.keyShown(role) ? 'text' : 'password'" data-convo-field="convo-key" autocomplete="new-password" spellcheck="false" :aria-labelledby="$id('convo-own-key', 'title')"
-               :placeholder="$store.convoSetup.credentials[role] ? 'Key saved securely' : 'Optional key'" :value="$store.convoSetup.keyValue(role)"
-               @input="$store.convoSetup.setKey(role, $event.target.value)" @change="autosave && $store.convoSetup.conversationSaveConvoKey()"><button type="button" class="button convo-key-eye" data-convo-field="convo-key-eye" :aria-pressed="$store.convoSetup.keyShown(role) ? 'true' : 'false'" :aria-label="$store.convoSetup.keyShown(role) ? 'Hide the key' : 'Show the key'" @click="$store.convoSetup.toggleKey(role)"><x-icon :name="$store.convoSetup.keyShown(role) ? 'visibility_off' : 'visibility'" aria-hidden="true"></x-icon></button></div>
-        <p class="field-description" role="status" data-convo-field="convo-key-note" x-show="$store.convoSetup.keyNote(role)" x-text="$store.convoSetup.keyNote(role)"></p>
-        <button type="button" class="button" x-show="$store.convoSetup.credentials[role]" @click="$store.convoSetup.clearKey(role); autosave && $store.convoSetup.conversationSaveConvoKey()">Remove the saved key</button>
-        <p class="field-description" x-show="!autosave && $store.convoSetup.keys[role] === ''">The saved key will be removed when you save.</p>
-        <p class="field-description" role="status" x-show="$store.convoSetup?.ui?.conversation?.keyNote" x-text="$store.convoSetup?.ui?.conversation?.keyNote"></p>
-      </div>
-    </div></template>
+    </div>
 
     <div class="convo-model-connection" data-convo-field="connection">
       <p class="field-description" data-convo-field="this-computer" x-show="$store.convoSetup.thisComputerText($store.convoSetup.conversationUrl())" x-text="$store.convoSetup.thisComputerText($store.convoSetup.conversationUrl())"></p>
@@ -137,13 +123,6 @@
                 x-model="$store.convoSetup.config.roles.conversation.api_base" @input="$store.convoSetup.conversationEdited('roles.conversation.api_base', autosave)" @change="$store.convoSetup.conversationAutoCheck(autosave)"></div>
           </div></template>
           <p class="field-description convo-model-alert" role="note" x-show="$store.convoSetup.conversationRouteWarning()" x-text="$store.convoSetup.conversationRouteWarning()"></p>
-          <div class="field" x-id="['convo-key-source']">
-            <div class="field-label"><div class="field-title" :id="$id('convo-key-source', 'title')">Key source</div><div class="field-description">Agent Zero’s key for this provider, or Convo’s own key kept for this address only.</div></div>
-            <div class="field-control"><select data-convo-field="key-source" :aria-labelledby="$id('convo-key-source', 'title')" x-model="$store.convoSetup.config.roles.conversation.key_source" @change="$store.convoSetup.conversationEdited('roles.conversation.key_source', autosave)">
-              <option value="provider" :selected="$store.convoSetup.config.roles.conversation.key_source !== 'convo'" x-text="'Agent Zero’s ' + $store.convoSetup.conversationProviderInfo().label + ' key'"></option>
-              <option value="convo" :selected="$store.convoSetup.config.roles.conversation.key_source === 'convo'">Convo’s own key</option>
-            </select></div>
-          </div>
         </div></template>
         <div class="field" x-id="['convo-env']">
           <div class="field-label"><div class="field-title" :id="$id('convo-env', 'title')">Credential environment reference</div><div class="field-description">The name of an environment variable. When set it is the only key used, even when it is empty.</div></div>
@@ -176,9 +155,9 @@
 .convo-model-card .field{margin-block:.6rem}
 .convo-model-card .field-control{position:relative;min-width:0}
 .convo-model-card .convo-model-stack{flex-direction:column;align-items:stretch;gap:.4rem}
-.convo-model-card .convo-key-line{display:flex;gap:.4rem;align-items:stretch;min-width:0}
-.convo-model-card .convo-key-line input{flex:1 1 auto;min-width:0}
-.convo-model-card .convo-key-eye{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:2.5rem;padding:0 .5rem}
+.convo-model-card .eye-toggle{position:absolute;right:8px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;padding:0;min-width:20px;min-height:20px;border:0;background:transparent;color:var(--color-text);cursor:pointer;user-select:none;opacity:.6;z-index:1}
+.convo-model-card .eye-toggle:hover,.convo-model-card .eye-toggle:focus-visible{opacity:1}
+.convo-model-card .eye-toggle>*{font-size:18px}
 .convo-model-card .convo-model-search input[type=text]{padding-right:36px}
 /* The Convo modal lays every label out as a column; the host switch stays a switch. */
 .convo-model-card label.toggle{display:inline-block;flex:none}
