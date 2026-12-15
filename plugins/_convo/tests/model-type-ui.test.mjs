@@ -254,11 +254,11 @@ async function rig({ config = {}, credentials = {}, hostKeys = {}, reactive = tr
     const derive = () => {
         const role = server.config.roles.conversation;
         if (role.provider) role.url = conversationUrl(role);
-        const problem = addressProblem(role.url, role.remote);
+        const problem = addressProblem(role.url, !!role.provider || role.remote);
         if (problem) throw new Error(problem);
     };
     const answer = extra => ({ ok: true, config: plain(server.config), revision: server.revision, readiness: plain(server.readiness || []),
-        credentials: plain(server.credentials), decision_backends: [], providers: [], native: {}, ...(server.facts || {}), ...extra });
+        credentials: plain(server.credentials), saved_keys: plain(server.credentials), decision_backends: [], providers: [], native: {}, ...(server.facts || {}), ...extra });
     const host = {
         chatProviders: [{ value: 'anthropic', label: 'Anthropic' }, { value: 'google', label: 'Google' }, { value: 'lm_studio', label: 'LM Studio' },
                         { value: 'openai', label: 'OpenAI' }, { value: 'openrouter', label: 'OpenRouter' }, { value: 'other', label: 'Other OpenAI compatible' },
@@ -640,7 +640,7 @@ test('Closing the editor saves a change still inside its 350 ms at once, and onl
     await f.store.conversationEditorClosed();
     assert.equal(f.sent('setup_patch').length, 2);
     const sent = f.sent('setup_patch').at(-1).changes;
-    assert.deepEqual([sent.some(change => change.path === 'roles.conversation.provider' && change.value === 'google'), sent.some(change => change.path === 'roles.conversation.remote' && change.value === true)], [true, true]);
+    assert.deepEqual([sent.some(change => change.path === 'roles.conversation.provider' && change.value === 'google'), sent.some(change => change.path === 'roles.conversation.remote')], [true, false]);
     f.store.conversationSetProvider('other', true);
     f.role().api_base = 'http:/'; f.store.conversationEdited('roles.conversation.api_base', true);   // held: not an address
     await f.store.conversationEditorClosed();
@@ -652,12 +652,12 @@ test('Closing the editor saves a change still inside its 350 ms at once, and onl
     assert.equal(f.sent('setup_patch').length, before);                           // ... is saved by that modal's Save, not by an old mark
 });
 
-test('An outside provider is saved with its consent; a value the server would refuse waits with its reason: a complete address, a usable context window', async () => {
+test('A selected remote provider saves without a second flag; incomplete addresses and unusable context windows wait', async () => {
     const f = await rig();
     assert.equal(f.store.conversationSetProvider('openai', true), 'openai');
     await f.clock.advance(1000);
-    assert.deepEqual(f.sent('setup_patch').at(-1).changes.map(change => change.path).sort(), ['roles.conversation.provider', 'roles.conversation.remote']);
-    assert.equal(f.server.config.roles.conversation.remote, true);               // the address was the consent: no switch, nothing held
+    assert.deepEqual(f.sent('setup_patch').at(-1).changes.map(change => change.path), ['roles.conversation.provider', 'roles.conversation.key_source']);
+    assert.equal(f.server.config.roles.conversation.remote, false);              // the named provider's address is sufficient
     f.role().model = 'gpt-4o-audio-preview'; f.store.conversationEdited('roles.conversation.model', true);
     await f.clock.advance(AUTOSAVE_MS);
     assert.deepEqual(f.sent('setup_patch').at(-1).changes.map(change => change.path), ['roles.conversation.model']);
@@ -718,7 +718,7 @@ test('Choosing a provider: disabled ones are refused, Other keeps the endpoint u
     f.store.conversationSetProvider('other', true);
     assert.equal(f.role().api_base, 'http://host.docker.internal:8080/v1');     // the address and the key saved for it carry over
     await f.clock.advance(AUTOSAVE_MS);
-    assert.deepEqual(f.sent('setup_patch')[0].changes, [{ path: 'roles.conversation.provider', base: '', value: 'other' }, { path: 'roles.conversation.api_base', base: '', value: 'http://host.docker.internal:8080/v1' }]);
+    assert.deepEqual(f.sent('setup_patch')[0].changes, [{ path: 'roles.conversation.provider', base: '', value: 'other' }, { path: 'roles.conversation.api_base', base: '', value: 'http://host.docker.internal:8080/v1' }, { path: 'roles.conversation.key_source', base: 'provider', value: 'convo' }]);
     f.role().remote = true; f.store.conversationEdited('roles.conversation.remote', true);
     f.store.conversationSetProvider('openrouter', true);
     assert.equal(f.role().api_base, '');                                          // OpenRouter's own address, not the local server
@@ -745,8 +745,8 @@ test('The provider list: Convo\'s four, every other provider disabled with its r
 });
 
 test('Agent Zero\'s key is entered the Agent Zero way, saved on leaving the field, never revealed and never sent to Convo', async () => {
-    const f = await rig({ config: { 'roles.conversation.provider': 'openai', 'roles.conversation.remote': true } });
-    assert.deepEqual([f.store.conversationUsesHostKey(), f.store.conversationUsesConvoKey(), f.store.conversationHasHostKey()], [true, false, false]);
+    const f = await rig({ config: { 'roles.conversation.provider': 'openai', 'roles.conversation.remote': true }, hostKeys: { openai: true } });
+    assert.deepEqual([f.store.conversationUsesHostKey(), f.store.conversationUsesConvoKey(), f.store.conversationHasHostKey()], [true, false, true]);
     f.store.conversationHostKeyInput('sk-live-check-123');
     assert.deepEqual([f.host.apiKeyValues.openai, f.host.apiKeyDirty.openai], ['sk-live-check-123', true]);
     assert.equal(await f.store.conversationSaveHostKey(), true);
@@ -764,6 +764,17 @@ test('Agent Zero\'s key is entered the Agent Zero way, saved on leaving the fiel
     assert.match(f.store.conversationRouteWarning(), /OpenAI key will be sent to proxy\.example/);
     f.role().token_env = 'OPENAI_FROM_ENV';
     assert.equal(f.store.conversationRouteWarning(), '');
+});
+
+test('A provider Agent Zero holds no key for gets Convo\'s own key field, and saving it never touches Agent Zero\'s key store', async () => {
+    const f = await rig({ config: { 'roles.conversation.provider': 'llama_cpp', 'roles.conversation.api_base': 'http://10.0.0.9:8100/v1', 'roles.conversation.key_source': 'convo' } });
+    assert.deepEqual([f.store.conversationUsesHostKey(), f.store.conversationUsesConvoKey(), f.store.conversationHasHostKey()], [false, true, false]);
+    f.store.setKey('conversation', 'local-server-key');
+    assert.equal(await f.store.save(), true);
+    assert.deepEqual(f.sent('setup_save').at(-1).keys, { conversation: 'local-server-key' });       // Convo's key travels in its own save
+    assert.deepEqual(f.host.saved, []);                                                             // ... never in Agent Zero's key store
+    f.host.apiKeyStatus = { llama_cpp: true };                                                      // Agent Zero takes a key for it later
+    assert.deepEqual([f.store.conversationUsesHostKey(), f.store.conversationUsesConvoKey()], [false, true]);
 });
 
 test('The key copy is offered only for an empty Agent Zero slot and a saved provider, and reports without any key', async () => {
@@ -883,7 +894,7 @@ test('The card renders on its own, uses Agent Zero\'s field classes and binds ev
     const bound = [...html.matchAll(/\s(?:x-model(?:\.[\w.]+)?|:value|:checked|@change|@input)="([^"]*)"/g)].map(match => match[1]);
     assert.ok(html.includes('data-convo-field="remote-note" x-effect="$store.convoSetup.conversationRemoteSync(autosave)"'));   // the consent follows the address: a line, no switch
     assert.doesNotMatch(html, /Allow remote processing/);
-    for (const path of Object.keys(CARD_PATHS).filter(path => path !== 'roles.conversation.remote')) assert.ok(bound.some(expression => new RegExp(`config\\.${path.replace(/\./g, '\\.')}(?!\\w)`).test(expression)), path);
+    for (const path of Object.keys(CARD_PATHS).filter(path => !['roles.conversation.remote', 'roles.conversation.key_source'].includes(path))) assert.ok(bound.some(expression => new RegExp(`config\\.${path.replace(/\./g, '\\.')}(?!\\w)`).test(expression)), path);
     for (const capability of ['audio_input', 'cancellation', 'tool_calls'])
         assert.match(html, new RegExp(`<input type="checkbox" data-convo-field="[\\w-]+" [^>]*x-model="\\$store\\.convoSetup\\.config\\.roles\\.conversation\\.capabilities\\.${capability}" @change="\\$store\\.convoSetup\\.conversationEdited\\('roles\\.conversation\\.capabilities\\.${capability}', autosave\\)">`), capability);
     assert.equal((html.match(/x-model\.number="\$store\.convoSetup\.config\.compaction\.context_tokens"/g) || []).length, 1);

@@ -183,10 +183,16 @@ export function modelRoleSetup(role, spec) {
             if (next === 'other' && !base && !previous) base = (draft.url || '').trim();
             draft.provider = next;
             draft.api_base = next ? base : '';
+            if (role === 'conversation') {
+                draft.key_source = 'convo';
+                delete this.keys?.[role];
+                delete this.shown?.[role];
+            }
             ui.bases = bases;
             this.choices[role] = {}; this.searches[role] = '';                 // discovery belonged to the old provider
             spec.afterProvider?.(this, next);
-            this[n('Edited')]([prefix + 'provider', prefix + 'api_base', ...(spec.providerPaths || [])], autosave);
+            const keySource = role === 'conversation' ? [prefix + 'key_source'] : [];
+            this[n('Edited')]([prefix + 'provider', prefix + 'api_base', ...keySource, ...(spec.providerPaths || [])], autosave);
             this[n('RemoteSync')](autosave);
             void this[n('ProviderHook')](previous, bases[previous], autosave);
             this[n('AutoCheck')](autosave);
@@ -418,10 +424,14 @@ export function modelRoleSetup(role, spec) {
             this[n('AutoCheck')](autosave);
         },
 
-        // ---- Keys. A provider Agent Zero holds keys for uses Agent Zero's key, entered the Agent Zero way (its key store); Other,
-        // the endpoint-only setup and "Convo's own key" use Convo's write-only key, bound to the address it is saved for.
+        // ---- Keys. A provider Agent Zero holds a key for uses Agent Zero's key, entered the Agent Zero way (its key store); a
+        // provider it has no key for yet — local inference among them, whose catalog entry names a key slot — uses Convo's own
+        // write-only key, bound to the address it is saved for, until a key is entered the Agent Zero way.
         HostKey() { return this[n('Provider')](this[n('Role')]().provider || '')?.hostKey || ''; },
-        UsesHostKey() { return !!this[n('HostKey')]() && (this[n('Role')]().key_source || 'provider') === 'provider'; },
+        UsesHostKey() {
+            return !!this[n('HostKey')]() && (role !== 'conversation' || this[n('HasHostKey')]()) &&
+                (this[n('Role')]().key_source || 'provider') === 'provider';
+        },
         UsesConvoKey() { return !this[n('UsesHostKey')](); },
         HasHostKey() { return !!this[n('HostStore')]()?.apiKeyStatus?.[this[n('HostKey')]()]; },
         HostKeyValue() { return this[n('HostStore')]()?.apiKeyValues?.[this[n('HostKey')]()] || ''; },
@@ -452,7 +462,7 @@ export function modelRoleSetup(role, spec) {
         ConvoKeyHint(autosave = false) {
             const url = this[n('Url')]();
             return `Convo’s own key, kept for ${url || 'the address above'} only and never shown again. Test connection uses what you type here before it is saved. `
-                + (autosave ? 'Saved when you leave the field.' : 'Leave blank to keep the saved key; it is saved with your changes.');
+                + (autosave ? 'Saved when you leave the field.' : 'Type a new key to replace the saved one; leave the field blank to keep it, or clear the field before saving to remove it.');
         },
         KeyMoveOffer() { return this.keyMoveOffer(role, this[n('Url')](), this[n('UsesConvoKey')]()); },
         // The preset editor saves Convo's own key at once: pending changes land first (the key is bound to the saved address),
@@ -461,12 +471,13 @@ export function modelRoleSetup(role, spec) {
             if (!this.config || !(role in (this.keys || {}))) return false;
             const ui = view(this);
             await this[n('Flush')]();
-            const value = this.keys[role];
             try {
-                const result = await this.api('setup_save', { revision: this.revision, config: JSON.parse(this.baseline), keys: { [role]: value } });
-                if (this.keys[role] === value) delete this.keys[role];
-                this.adopt(result);
-                ui.keyNote = value ? 'Convo’s key saved for this address.' : 'Convo’s saved key was removed.';
+                const clearing = this.keys[role] === '';
+                if (!await this.saveKey(role)) {
+                    ui.keyNote = this.error || 'The key change was not saved.';
+                    return false;
+                }
+                ui.keyNote = clearing ? 'Convo’s saved key was cleared.' : 'Convo’s key saved for this address.';
                 return true;
             } catch (error) { ui.keyNote = error?.message || 'The key was not saved.'; return false; }
         },
@@ -475,11 +486,11 @@ export function modelRoleSetup(role, spec) {
         // Said before saving: an API base that replaces a provider's own address would receive Agent Zero's key.
         RouteWarning() {
             const current = this[n('Role')](), info = this[n('ProviderInfo')]();
-            if (!this[n('UsesHostKey')]() || current.token_env || !(current.api_base || '').trim() || info.url === info.base) return '';
+            if (!this[n('UsesHostKey')]() || !this[n('HasHostKey')]() || current.token_env || !(current.api_base || '').trim() || info.url === info.base) return '';
             return `Agent Zero’s ${info.label} key will be sent to ${hostnameOf(info.url) || info.url}. Choose Convo’s own key as the key source if that address should not receive it.`;
         },
-        // The address is the consent: there is no switch. An address outside this machine and its network is said in one line,
-        // and the stored `remote` flag (which the server still requires, and an older Convo reads) follows the address.
+        // The address is the consent. The conversation provider authorizes its own address on the server;
+        // endpoint-only and classifier configurations still use the stored flag.
         RemoteNeeded() {
             const hostname = hostnameOf(this[n('Url')]());
             return !!hostname && !isLocalHost(hostname);
@@ -494,6 +505,7 @@ export function modelRoleSetup(role, spec) {
             const current = this[n('Role')]();
             if (!this.config || !current) return false;
             const needed = this[n('RemoteNeeded')]();
+            if (role === 'conversation' && current.provider && needed) return false;
             if (needed === (current.remote === true)) return false;
             if (!needed) {
                 const saved = this[n('Saved')]();
@@ -505,10 +517,11 @@ export function modelRoleSetup(role, spec) {
         },
     };
     if (spec.keyCopy) Object.assign(methods, {
+        // Offered for an Agent Zero key slot this card can fill and an empty slot to fill: Convo's key saved for this address.
         CanCopyKey() {
             const current = this[n('Role')]();
-            return this[n('UsesHostKey')]() && !current.token_env && !!this[n('HostStore')]() && !this[n('HasHostKey')]()
-                && !!this.credentials?.[role] && (current.provider || '') === (this[n('Saved')]().provider || '');
+            return !!this[n('HostKey')]() && !current.token_env && !!this[n('HostStore')]() && !this[n('HasHostKey')]()
+                && !!this.savedKeys?.[role] && (current.provider || '') === (this[n('Saved')]().provider || '');
         },
         // Convo's saved key into Agent Zero's EMPTY slot for the saved provider, server-side: it never overwrites a key, never
         // comes back to the page, and Convo keeps its own copy.

@@ -148,6 +148,7 @@ test('A provider added to Agent Zero later appears at once; an OpenAI-compatible
     const f = await rig();
     f.host.chatProviders = [...f.host.chatProviders, { value: 'late_router', label: 'Late Router' }];
     f.host.chatProviderDetails = { late_router: { litellm_provider: 'hosted_vllm', api_base: 'http://10.0.0.8:8000/v1' } };   // a table by id works too
+    f.host.apiKeyStatus = { ...f.host.apiKeyStatus, late_router: true };                                                        // Agent Zero already holds its key
     assert.ok(f.store.classifierProviderOptions().some(option => option.id === 'late_router' && !option.disabled));
     assert.equal(f.store.classifierSetProvider('mystery'), '');                                      // not OpenAI-compatible: refused
     assert.equal(f.store.classifierSetProvider('late_router'), 'late_router');
@@ -191,6 +192,7 @@ test('Model search: a cloud provider through Agent Zero’s store at the moment 
 
 test('Keys: Agent Zero’s key store for a provider it holds keys for, Convo’s write-only key otherwise; neither reaches Convo’s settings', async () => {
     const f = await rig({ config: { 'roles.classifier.provider': 'openai', 'roles.classifier.remote': true } });
+    f.host.apiKeyStatus = { ...f.host.apiKeyStatus, openai: true };                                  // Agent Zero already holds an OpenAI key
     assert.deepEqual([f.store.classifierUsesHostKey(), f.store.classifierHostKey()], [true, 'openai']);
     f.store.classifierHostKeyInput('sk-classifier-123');
     assert.equal(await f.store.classifierSaveHostKey(), true);
@@ -210,7 +212,7 @@ test('Keys: Agent Zero’s key store for a provider it holds keys for, Convo’s
         f.role().provider = provider; f.role().key_source = 'provider';
         assert.equal(f.store.classifierUsesConvoKey(), true, provider);
     }
-    assert.match(f.store.classifierConvoKeyHint(), /Leave blank to keep the saved key; it is saved with your changes\./);
+    assert.match(f.store.classifierConvoKeyHint(), /Type a new key to replace the saved one; leave the field blank to keep it, or clear the field before saving to remove it\./);
 });
 
 test('Remote processing: the address is the consent. This machine and private networks need none; an outside address says so in one line and carries it', async () => {

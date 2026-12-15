@@ -11,7 +11,17 @@ import { hotkeysSetup } from '/plugins/_convo/webui/hotkeys-setup.js';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const endpoint = '/plugins/_convo/conversation';
-let loading = null, patching = null, saving = null;    // the read in flight; the patch and the save in flight (writes never overlap)
+let loading = null, patching = null;
+async function queuePatch(write) {
+    const previous = patching;
+    const run = (async () => {
+        if (previous) await previous;
+        return write();
+    })();
+    const settled = run.catch(() => {});
+    patching = settled;
+    try { return await run; } finally { if (patching === settled) patching = null; }
+}
 const asked = {};                                      // per role: the newest discovery request (an older answer is not shown)
 // What a discovery answer depends on: an answer for another address, provider or key source than the card shows now is stale.
 const addressOf = role => JSON.stringify(['provider', 'api_base', 'url', 'key_source', 'token_env', 'kind', 'connection'].map(field => role?.[field] ?? ''));
@@ -46,26 +56,31 @@ export const store = createStore('convoSetup', compose({
     get dirty() { return !!this.config && (JSON.stringify(this.config) !== this.baseline || Object.keys(this.keys).length > 0); },
     // System One's own decider as the server describes it (decider_reference), with its verdict `audio`.
     get decider() { return this.deciderReference || { installed: false, enabled: false, consumer_enabled: false, registered: [], reasons: [] }; },
-    setKey(role, value) { delete this.revealed[role]; if (value) this.keys[role] = value; else delete this.keys[role]; },
-    clearKey(role) { delete this.revealed[role]; this.keys[role] = ''; },
-    // ---- the eye on a key field. A key being typed is simply shown. A saved key (Convo's own, write-only otherwise) is asked
-    // for on this click only: the whole key when Agent Zero has a login set, else its last four characters. Hidden again by a
-    // second click, by typing, and whenever the settings are loaded or reset; never stored and never part of a save.
-    revealed: {},
-    keyShown(role) { return this.revealed[role]?.on === true; },
-    keyValue(role) { return this.keys[role] || (this.revealed[role]?.on ? this.revealed[role].key || '' : ''); },
-    keyNote(role) { return this.revealed[role]?.note || ''; },
-    async toggleKey(role) {
-        if (this.revealed[role]?.on || this.revealed[role]?.note) { delete this.revealed[role]; return false; }
-        if (this.keys[role]) { this.revealed[role] = { on: true, key: '', note: '' }; return true; }
-        if (!this.credentials?.[role]) { this.revealed[role] = { on: false, key: '', note: 'No key is saved for this card.' }; return false; }
-        try {
-            const result = await this.api('key_reveal', { role });
-            if (this.keys[role]) return false;                                  // typed meanwhile: that is what the field shows
-            if (result?.whole && typeof result.key === 'string' && result.key) this.revealed[role] = { on: true, key: result.key, note: '' };
-            else this.revealed[role] = { on: false, key: '', note: (result?.ending ? `The saved key ends in ${result.ending}. ` : 'A key is saved. ')
-                + 'The whole key is shown only when Agent Zero has a login set, because without one anyone who can open this page could read it.' };
-        } catch (error) { this.revealed[role] = { on: false, key: '', note: 'The key could not be shown: ' + (error?.message || String(error)) }; }
+    setKey(role, value) {
+        delete this.shown[role];
+        if (typeof value === 'string' && value !== '') { this.keys[role] = value; return; }
+        if (value === '' && ((role in this.keys) || this.hasSavedKey(role))) this.keys[role] = '';
+        else delete this.keys[role];
+    },
+    hasSavedKey(role) {
+        const saved = this.baseline ? JSON.parse(this.baseline)?.roles?.[role] : null;
+        return !!this.savedKeys?.[role] && (role !== 'conversation' ||
+            (saved?.provider || '') === (this.config?.roles?.[role]?.provider || ''));
+    },
+    clearMaskedKey(role, event) {
+        if (!event.target.value && this.hasSavedKey(role)) {
+            event.preventDefault();
+            this.setKey(role, '');
+        }
+    },
+    savedKeys: {},
+    // ---- the eye on a key field. It only shows or hides what is being typed here: a saved key never comes back to the
+    // browser. Hidden again by typing and whenever the settings are loaded or reset.
+    shown: {},
+    keyShown(role) { return this.shown[role] === true; },
+    keyValue(role) { return this.keys[role] || ''; },
+    toggleKey(role) {
+        if (this.shown[role]) delete this.shown[role]; else this.shown[role] = true;
         return this.keyShown(role);
     },
     label(role) { return {conversation:'Conversation model', classifier:'Classifier', tts:'Speech output'}[role]; },
@@ -90,12 +105,13 @@ export const store = createStore('convoSetup', compose({
         this.classifierCatalog = result.classifier_catalog || null;
         this.profiles = Array.isArray(result.profiles) ? result.profiles.filter(item => item && typeof item.id === 'string').slice(0, 200) : [];
         this.takeFacts(result);
-        this.keys = {}; this.revealed = {}; this.fixes = {}; this.error = ''; this.stale = false; this.conflicts = []; this.theirs = null; this.revisionSeen = '';
+        this.keys = {}; this.shown = {}; this.fixes = {}; this.error = ''; this.stale = false; this.conflicts = []; this.theirs = null; this.revisionSeen = '';
     },
     takeFacts(result) {
         this.network = result.network || this.network || {};
         this.certificates = result.certificates || this.certificates || {};
         this.keyBound = result.key_bound || this.keyBound || {};
+        this.savedKeys = result.saved_keys || this.savedKeys;
     },
     // Take in a write's result without losing what is still being edited: merged three ways (what this editor last loaded,
     // its draft, what is saved now), so other unsaved edits stay, saved fields come in, and a field changed in both places is
@@ -162,30 +178,30 @@ export const store = createStore('convoSetup', compose({
     discard() {
         if (!this.baseline) return;
         this.config = fillDefaults(clone(JSON.parse(this.baseline)));
-        this.keys = {}; this.revealed = {}; this.error = ''; this.message = '';
+        this.keys = {}; this.shown = {}; this.error = ''; this.message = '';
     },
     async save() {
         if (this.busy || !this.config) return false;
         this.busy = true; this.error = '';
-        if (patching) await patching;                       // a patch in flight lands first, so this save carries the revision it made
-        // The address is the consent (no switch): each role's stored flag follows its address before the settings are sent.
-        this.conversationRemoteSync?.(); this.speechRemoteSync?.();
-        if (!this.classifierUsesSystemOne?.()) this.classifierRemoteSync?.();
-        const submitted = clone(this.config), keys = clone(this.keys);
-        let finished; saving = new Promise(resolve => { finished = resolve; });
         try {
-            const result = await this.api('setup_save', {revision:this.revision, config:submitted, keys});
-            const newer = JSON.stringify(this.config) !== JSON.stringify(submitted) ? clone(this.config) : null;
-            const newerKeys = Object.fromEntries(Object.entries(this.keys).filter(([role,value]) => value !== keys[role]));
-            this.accept(result);
-            if (newer) this.config = newer;
-            this.keys = newerKeys;
-            this.message = 'Saved. Model changes apply next session; voice changes apply next response.'; this.error = '';
-            globalThis.justToast?.('Convo settings saved.', 'success');
-            void globalThis.Alpine?.store?.('convo')?.refresh?.();        // the panel and the orb see the new settings at once
-            return true;
+            return await queuePatch(async () => {
+                // For roles that store consent, keep the flag in step with the address before settings are sent.
+                this.conversationRemoteSync?.(); this.speechRemoteSync?.();
+                if (!this.classifierUsesSystemOne?.()) this.classifierRemoteSync?.();
+                const submitted = clone(this.config), keys = clone(this.keys);
+                const result = await this.api('setup_save', {revision:this.revision, config:submitted, keys});
+                const newer = JSON.stringify(this.config) !== JSON.stringify(submitted) ? clone(this.config) : null;
+                const newerKeys = Object.fromEntries(Object.entries(this.keys).filter(([role,value]) => value !== keys[role]));
+                this.accept(result);
+                if (newer) this.config = newer;
+                this.keys = newerKeys;
+                this.message = 'Saved. Model changes apply next session; voice changes apply next response.'; this.error = '';
+                globalThis.justToast?.('Convo settings saved.', 'success');
+                void globalThis.Alpine?.store?.('convo')?.refresh?.();
+                return true;
+            });
         } catch (error) { this.fail(error); return false; }
-        finally { this.busy = false; saving = null; finished(); }
+        finally { this.busy = false; }
     },
     // Change some fields and save just those now (an autosaving editor), leaving the rest of the draft as it is. Each path is
     // compare-and-set on the server against what this editor last loaded; the result is adopted three ways, so other unsaved
@@ -195,10 +211,7 @@ export const store = createStore('convoSetup', compose({
         const entries = Object.entries(changes || {});
         if (!this.config || !entries.length) return null;
         for (const [path, value] of entries) setPath(this.config, path, value);          // the draft shows the change at once
-        const previous = patching;
-        const run = (async () => {
-            if (previous) await previous;
-            if (saving) await saving;
+        return queuePatch(async () => {
             const base = this.baseline ? JSON.parse(this.baseline) : {};
             const items = entries.map(([path, value]) => {
                 const item = { path }, before = getPath(base, path);
@@ -208,9 +221,28 @@ export const store = createStore('convoSetup', compose({
             });
             try { const result = await this.api('setup_patch', { changes: items }); this.adopt(result); return result; }
             catch (error) { this.fail(error); return null; }
-        })();
-        patching = run;
-        try { return await run; } finally { if (patching === run) patching = null; }
+        });
+    },
+    async saveKey(role) {
+        return queuePatch(async () => {
+            const value = this.keys[role];
+            if (!(role in this.keys)) return false;
+            try {
+                const config = JSON.parse(this.baseline);
+                if (role === 'conversation') {
+                    const draft = this.config.roles[role], saved = config.roles[role];
+                    const fields = ['provider', draft.provider ? 'api_base' : 'url', 'token_env'];
+                    const comparable = value => String(value || '').trim().replace(/\/+$/, '');
+                    if (fields.some(field => comparable(draft[field]) !== comparable(saved[field]))) {
+                        throw new Error('Save the conversation provider and endpoint before saving its API key.');
+                    }
+                }
+                const result = await this.api('setup_save', { revision: this.revision, config, keys: { [role]: value } });
+                if (this.keys[role] === value) delete this.keys[role];
+                this.adopt(result);
+                return true;
+            } catch (error) { this.fail(error); return false; }
+        });
     },
     // Discovery (and Test connection, `test`) for what the card shows now, with a key typed but not saved yet for this request
     // only. Only the newest request's answer is shown, and only while the card's address, provider and key source are unchanged:
@@ -373,7 +405,7 @@ export const store = createStore('convoSetup', compose({
                 if (value && typeof value === 'object' && !Array.isArray(value)) { target[key] ||= {}; reset(target[key],value); }
                 else target[key] = clone(value);
             } };
-            reset(this.config, defaults); this.keys = {}; this.revealed = {};
+            reset(this.config, defaults); this.keys = {}; this.shown = {};
         };
     },
 }, conversationSetup, classifierSetup, speechSetup, dictationSetup, synthesisSetup, voiceToolsSetup, hotkeysSetup));

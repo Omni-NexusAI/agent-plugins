@@ -29,6 +29,21 @@ def _key_name(role):
     return 'CONVO_' + role.upper() + '_API_KEY'
 
 
+def _conversation_key_slot(role):
+    provider = role.get('provider', '')
+    return _key_name('conversation') + '_P_' + provider.encode('utf-8').hex().upper() if provider else _key_name('conversation')
+
+
+def _stored_key_slot(name, role, address, saved):
+    legacy = _key_name(name)
+    if name != 'conversation':
+        return legacy
+    slot = _conversation_key_slot(role)
+    if not saved.get(slot) and saved.get(legacy + '_URL') == address:
+        return legacy
+    return slot
+
+
 def _host_key(provider):
     """Agent Zero's own stored key for a provider (API_KEY_<PROVIDER> or its aliases), or ''. The host answers the literal
     'None' when no key is set; that, like an empty value or the 'NA' placeholder Agent Zero also uses, means unset."""
@@ -62,8 +77,9 @@ def _role_key(name, role, address, saved):
         key = _host_key(host) if host else ''
         if key:
             return key
-    key = saved.get(_key_name(name), '')
-    bound = saved.get(_key_name(name) + '_URL', '')
+    slot = _stored_key_slot(name, role, address, saved)
+    key = saved.get(slot, '')
+    bound = saved.get(slot + '_URL', '')
     return key if key and bound == address and (address or name != 'classifier') else ''
 
 
@@ -225,10 +241,11 @@ def read():
     from .speech_providers import describe
     from .convo_system_one import decider_reference
     speech = describe(config)
-    return {'ok': True, 'config': config, 'revision': revision, 'credentials': key_states,
+    saved_keys, key_bound = _saved_key_state(config)
+    return {'ok': True, 'config': config, 'revision': revision, 'credentials': key_states, 'saved_keys': saved_keys,
             'decision_backends': registered_backends(), 'providers': speech['providers'], 'native': speech['native'], 'decider_reference': decider_reference(config),
             'classifier_catalog': convo_classifier_catalog.catalog(), 'readiness': checks, 'runtime': runtime, 'studio_admission': admission,
-            'network': convo_net.network(), 'certificates': _certificates(config), 'key_bound': _key_bound(config)}
+            'network': convo_net.network(), 'certificates': _certificates(config), 'key_bound': key_bound}
 
 
 def save(config, revision, keys=None):
@@ -239,7 +256,7 @@ def save(config, revision, keys=None):
     if not isinstance(keys, dict) or set(keys) - set(ROLES):
         raise ValueError('Unknown credential role')
     for value in keys.values():
-        if not isinstance(value, str) or len(value) > 4096 or any(ord(c) < 32 for c in value):
+        if not isinstance(value, str) or len(value) > 4096 or (value and not value.strip()) or any(ord(c) < 32 or ord(c) == 127 for c in value):
             raise ValueError('Invalid API key')
     with store.lock():
         current = store.read(store.config_path())
@@ -252,9 +269,24 @@ def save(config, revision, keys=None):
         if keys:
             values = dict(secret_manager.load_secrets())
             for name, value in keys.items():
-                # An explicit empty value clears the plugin-owned key only.
-                values[_key_name(name)] = value
-                values[_key_name(name) + '_URL'] = _key_address(name, normalized)
+                role = normalized['roles'][name]
+                address = _key_address(name, normalized)
+                key = _key_name(name)
+                if name == 'conversation':
+                    if value and not address:
+                        raise ValueError('Enter a valid conversation endpoint before saving an API key.')
+                    role['key_source'] = 'convo'
+                    legacy = key
+                    key = _conversation_key_slot(role)
+                    if key != legacy and values.get(legacy + '_URL') == address:
+                        values.pop(legacy, None)
+                        values.pop(legacy + '_URL', None)
+                if value:
+                    values[key] = value
+                    values[key + '_URL'] = address
+                else:
+                    values.pop(key, None)
+                    values.pop(key + '_URL', None)
             _save_secrets(secret_manager, values)
         try:
             store.transaction(store.config_path(), lambda latest: merge(latest, {
@@ -703,6 +735,11 @@ async def discover(name, provider=None, check=False, draft_key=None):
         config = store.normalize(config)
     role = attach_keys(config)['roles'][name]
     _draft_key(role, draft_key)
+    if name == 'conversation':
+        from .convo_model_catalog import authorize
+        request_role = authorize(role)
+    else:
+        request_role = role
     if name == 'classifier' and role.get('provider'):
         # Model discovery asks the provider's OpenAI-style base (/v1/models), a decision model's server included.
         from .convo_classifier_catalog import resolve_base
@@ -718,7 +755,7 @@ async def discover(name, provider=None, check=False, draft_key=None):
         verification = {'state': 'unavailable', 'message': 'No connection checked.'}
         url, failure = '', None
         try:
-            url, headers = endpoint(role), credentials(role)
+            url, headers = endpoint(request_role), credentials(request_role)
             data = await _get(url + '/models', headers)
             result['models'] = _options(data, ('data', 'models', 'available_models'))
             model = role.get('model') or ''
@@ -768,35 +805,12 @@ def key_rebind(name, provider=None):
     with store.lock():
         manager = _secrets()
         values = dict(manager.load_secrets())
-        if not values.get(_key_name(name)):
+        slot = _stored_key_slot(name, config['roles'][name], address, values)
+        if not values.get(slot):
             raise ValueError('Convo has no saved key for this card.')
-        values[_key_name(name) + '_URL'] = address
+        values[slot + '_URL'] = address
         _save_secrets(manager, values)
     return read()
-
-
-def _login_set():
-    """Whether Agent Zero asks for a login (then only a signed-in person reaches this page)."""
-    try:
-        from helpers import login
-        return bool(login.is_login_required())
-    except Exception:
-        return False
-
-
-def key_reveal(name):
-    """The eye on a key field: Convo's own saved key for one card, on this explicit request only. With an Agent Zero login set it
-    is the whole key. Without one, anyone who can open the page could ask, so only its last four characters are returned
-    (enough to tell which key it is), and nothing at all for a short key. Never an environment-variable key and never one of
-    Agent Zero's own keys: neither is stored here. The key is not logged and not kept in any response but this one."""
-    if name not in ROLES:
-        raise ValueError('Unknown model role')
-    with store.lock():
-        key = dict(_secrets().load_secrets()).get(_key_name(name), '')
-    if not isinstance(key, str) or not key:
-        raise ValueError('Convo has no saved key for this card.')
-    whole = _login_set()
-    return {'ok': True, 'whole': whole, 'key': key if whole else '', 'ending': '' if whole or len(key) < 12 else key[-4:]}
 
 
 def _https_address(url):
@@ -818,14 +832,17 @@ def tls_forget(url):
     return {'ok': True, 'certificate': None}
 
 
-def _key_bound(config):
-    """Per card with a saved Convo key: the address that key is bound to (the card offers "Use it for this address" when its
-    address is now another). Addresses only; never a key."""
+def _saved_key_state(config):
+    """Presence and bindings of Convo-owned keys, including keys bound to a different address."""
     try:
         saved = _secrets().load_secrets()
     except Exception:
-        return {}
-    return {name: saved[_key_name(name) + '_URL'] for name in ROLES if saved.get(_key_name(name)) and saved.get(_key_name(name) + '_URL')}
+        return {}, {}
+    slots = {name: _stored_key_slot(name, config['roles'][name], _key_address(name, config), saved) for name in ROLES}
+    present = {name: bool(saved.get(slot)) for name, slot in slots.items()}
+    bound = {name: saved[slot + '_URL'] for name, slot in slots.items()
+             if present[name] and saved.get(slot + '_URL')}
+    return present, bound
 
 
 def _certificates(config):
