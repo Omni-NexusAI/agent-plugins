@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "rev": 1,
+  "types": {
+    "chat": [
+      {
+        "provider": "strata_router",
+        "api_base": "https://host.docker.internal:8096/v1",
+        "name": "qwen3.8-flash-next-iq3_xxs-strata-mtp-vision-160k",
+        "starred_at": 1796518299.612704,
+        "last_used_at": 1796518299.612704
+      }
+    ],
+    "vision": [],
+    "utility": [],
+    "embedding": []
+  }
+}
