@@ -1,6 +1,6 @@
 name: provider_profiles
 title: Provider Profiles
-description: Remembers your last-used model per provider, auto-fills local-provider API bases (LM Studio, Ollama), and restores provider-specific model selections when switching providers.
-version: 1.0.2
+description: Model favorites (stars and an instant favorites card in the model-name search), local endpoint model discovery (llama.cpp routers and their aliases, LM Studio, Ollama and other OpenAI-compatible servers, with state and context), plus per-provider model memory and local-provider API base defaults for Agent Zero.
+version: 1.3.2
 settings_sections:
   - agent
