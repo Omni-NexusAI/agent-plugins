@@ -20,6 +20,8 @@ sync publication.
 | [`_agentspine_identity`](plugins/_agentspine_identity/) | Agentspine | Active |
 | [`_multi_source_updater`](plugins/_multi_source_updater/) | Agentspine | Active |
 | Auxiliary model roles | Agent Zero | Planned; no package yet |
+| [Convo](plugins/_convo/) | Agent Zero | Development preview |
+| [Convo decision model](plugins/convo_d1_decider/) | Agent Zero | Optional development companion for Convo |
 | [`_enhanced_mcp_config`](plugins/_enhanced_mcp_config/) | Agentspine | Historical source only; excluded from releases |
 
 ### Multi-framework plugins and plans
@@ -30,7 +32,6 @@ sync publication.
 | [`provider_profiles`](plugins/provider_profiles/) | Agent Zero, Agentspine | Active |
 | [`_enhanced_speech`](plugins/_enhanced_speech/) | Agent Zero, Agentspine | Active; voice compatibility changes are under review |
 | [`ai_link_bridge`](plugins/ai_link_bridge/) | Agent Zero, Agentspine target | Development scaffold; task dispatch is not implemented |
-| Convo | Multiple frameworks planned | Planned; no package yet |
 | System 1 | Multiple frameworks planned, starting with Agent Zero | Planned; no package yet |
 
 The existing packages listed for both frameworks use Agent Zero-style packaging;
@@ -52,9 +53,9 @@ part of this monorepo.
   distribution must include the shared code it needs. The monorepo is never a
   runtime dependency of an installed package.
 
-Convo and System 1 are planned portable plugins. The auxiliary model-role
-extension is planned as an Agent Zero package. This repository foundation does
-not contain their implementations.
+Convo is available as an Agent Zero package under `plugins/_convo/`. A
+portable Convo edition and System 1 remain planned. The auxiliary model-role
+extension is planned as an Agent Zero package.
 
 ## Standalone repository sync
 

@@ -3,7 +3,8 @@
 ## Purpose
 
 `portable/` owns source for future plugins shared across agent frameworks.
-Convo and System 1 are planned; this phase creates no placeholder plugins.
+The portable editions of Convo and System 1 are planned. Convo's current
+Agent Zero package lives in `plugins/_convo/`.
 
 ## Local Contracts
 
