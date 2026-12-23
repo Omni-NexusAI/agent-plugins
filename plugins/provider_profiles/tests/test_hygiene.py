@@ -83,7 +83,7 @@ class Hygiene(unittest.TestCase):
         # while the tooltip hides throws inside Bootstrap (seen live on v2.11).
         text = (PLUGIN_DIR / "webui" / "favorites-ui.js").read_text(encoding="utf-8")
         code = "\n".join(line for line in text.splitlines() if not line.strip().startswith("//"))
-        self.assertIsNone(re.search(r"\.title\s*=|setAttribute\(\s*[\"']title[\"']", code))
+        self.assertIsNone(re.search(r"\.title\s*=|setAttribute\(\s*['\"]title['\"]", code))
 
     def test_css_and_dom_names_are_namespaced(self):
         css = (PLUGIN_DIR / "webui" / "favorites.css").read_text(encoding="utf-8")
